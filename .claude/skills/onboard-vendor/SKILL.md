@@ -74,13 +74,15 @@ The menu, in the platform's words:
 
 | Feature | On the device page | Standard objects the baseline binds | Vendor work when the survey says otherwise |
 |---------|--------------------|-------------------------------------|--------------------------------------------|
-| Interfaces | ports view: WAN and LAN link state, MACs, counters | `Ethernet.Interface.{i}` (TR-181), `WANDevice` and `LANEthernetInterfaceConfig` (TR-098) | an `interfaces-<vendor>` table when the WAN is not `Interface.1` or the port order differs |
+| Interfaces | ports view: WAN and LAN link state, MACs, counters, addressing, DHCP server | `Ethernet.Interface.{i}` with the WAN found by `Upstream` (TR-181), `WANDevice` and `LANEthernetInterfaceConfig` (TR-098) | a `ports` list in the vendor DeviceProfile naming the sockets the model has; an `interfaces-<vendor>` table only when the firmware does not report `Upstream` truthfully |
 | Monitoring | telemetry and dashboards | the baseline TelemetryProfiles for the data model | a TelemetryProfile for `X_*` leaves worth streaming |
 | WiFi clients | per-client signal and rates, the experience score | `AccessPoint.{i}.AssociatedDevice.{i}.SignalStrength` | a labels rule when signal is an `X_*` leaf or the radio-to-band index differs |
 | Network map | topology: gateway, mesh nodes, hosts | `WiFi.MultiAP`, `WiFi.DataElements`, `Hosts.Host` | a topology rule over the vendor mesh table |
 | WiFi scan | neighbour survey as an operator-run action | `WiFi.NeighboringWiFiDiagnostic` | mapping table, ActionProfile and normalizer over the vendor tree |
 | Port forwards | service module | `NAT.PortMapping.{i}` | a `nat-<vendor>` table when the object lives elsewhere |
 | Remote access | service module: enable, port, credentials, allow-list, idle timeout | `UserInterface.RemoteAccess` (four leaves) | a `remote-access-<vendor>` table for the login and whatever ACL, timeout and live status the vendor exposes |
+| Voice | Voice section, shown where a line is enabled: registration, number, SIP account | TR-104 issue 2 (`Services.VoiceService.{i}.CallControl`) and issue 1 (`VoiceProfile`) on TR-181, TR-104 on TR-098 | a `voice-<vendor>` table when the lines live under a vendor tree |
+| Software modules | installed apps and `InstallDU` campaigns | `SoftwareModules.` | nothing, unless the firmware keeps its units elsewhere |
 | Compliance | CVE feed findings and vendor advisories | nothing | a CpeBinding, and an Advisory per vendor notice |
 | Firmware | campaign readiness | `DeviceInfo.SoftwareVersion`, Download | identity exactness and one device before any cohort |
 | Diagnostics | ping, traceroute, DNS, speed test as actions | `IP.Diagnostics.*`, TR-143 | an ActionProfile over the vendor tree when the diagnostic lives there |
@@ -136,15 +138,22 @@ Every `devicePath` comes from the survey. No invented paths.
 
 ### Interfaces
 
-Check `Device.Ethernet.Interface.{i}.Upstream` in the survey. The
-baseline `interfaces-tr181` table assumes the WAN is `Interface.1`
-and `lan.{n}` is `Interface.{n+1}`; a device whose `Upstream=true`
-sits elsewhere is mapped exactly wrong by it. Copy
-`baseline/tr181/interfaces.yaml`, repoint the WAN entries at the
-upstream interface and the LAN entries at the switch ports in the
-order the device enumerates them, name it `interfaces-<vendor>`, and
-list it in the profile in place of `interfaces-tr181`. TR-098 has
-the split in the object names and rarely needs this.
+The baseline `interfaces-tr181` table finds the WAN as the Ethernet
+interface reporting `Upstream` true and the LAN ports as the ones
+reporting false, so a standard tree needs no table. Check
+`Device.Ethernet.Interface.{i}.Upstream` in the survey: when the
+firmware reports it truthfully, the work is the page, not the
+mapping. Name the model's sockets once, in the vendor DeviceProfile's
+`ports` (see "The device page" below), with the `alias` each one
+reports, because the alias survives a firmware that renumbers the
+table and an index does not.
+
+Only when `Upstream` is missing or wrong on this firmware, copy
+`baseline/tr181/interfaces.yaml`, pin the WAN entries to the uplink
+the survey found, name it `interfaces-<vendor>` with a comment naming
+the firmware, and list it in the profile in place of
+`interfaces-tr181`. TR-098 has the split in the object names and
+rarely needs either.
 
 ### Monitoring
 
@@ -217,13 +226,35 @@ ActionProfile is needed only when the diagnostic lives under a
 vendor tree or takes a vendor input (`vendors/arris/ping.yaml`),
 and then only `collect`, `normalize` and the selector differ.
 
+Herder offers a device only the actions its discovered model can run:
+a profile whose objects the model lacks is passed over, and a
+capability with nothing left is not listed. A diagnostic missing from
+`GET /api/v1/devices/<id>/actions` on a surveyed device is the model
+saying so; check the survey before writing a profile for it. A raw
+path a vendor profile writes that is not text needs its type in
+`types`, or a gateway that checks types refuses the whole step.
+
 ### The device page
 
 `DeviceProfile` decides which sections the device page shows.
 `baseline-tr181-ui` and `baseline-tr098-ui` already cover a standard
-tree; write a vendor one only to add a section (a mesh view, a
-vendor module) and, as with mapping profiles, it replaces rather than
-extends, so restate every section the operator expects.
+tree. A vendor profile `extends` the baseline and says only what
+differs, unlike a MappingProfile, which replaces:
+
+- `ports`: the sockets and radios the model has, each with the
+  `alias` the CPE reports for it. The faceplate and the network map
+  both name their nodes from this list.
+- `dropSections`: what the hardware does not have. A section that can
+  never fill on this model is removed, not left empty.
+- `sections`: a section added, or one replaced by key.
+- `showWhen` on a section: show it only on units that report what it
+  shows (the baseline's Voice section appears only where a line is
+  enabled).
+
+`vendors/sagemcom/device-profile.yaml` in herder-public-configs is a
+worked example: one gateway with one LAN socket and a voice line, and
+extenders whose gateway-shaped WAN group would have been wrong rather
+than empty.
 
 ## 5. Validate every buffer
 
@@ -269,10 +300,13 @@ per-domain sync status when in doubt.
 Before the commit, the whole-repository check, which is what the
 config repo's CI runs on the PR. The buffer validation in step 5
 proved each document on its own; this proves the directory did not
-move anything for another vendor's hardware:
+move anything for another vendor's hardware. Use the image tag the
+config repo's `.github/workflows/check.yml` pins, so the check you run
+is the one CI runs:
 
 ```bash
-docker run --rm -v "$PWD:/bundle" ghcr.io/ispx-limited/herder-community:v0.52.0 \
+IMAGE=$(grep -oE 'ghcr.io/ispx-limited/herder-community:v[0-9.]+' .github/workflows/check.yml)
+docker run --rm -v "$PWD:/bundle" "$IMAGE" \
   herder config resolve /bundle --fleet /bundle/.herder/fleet.yaml \
   --golden /bundle/.herder/resolution.golden.yaml --update
 git diff --stat .herder/resolution.golden.yaml
@@ -282,9 +316,15 @@ Read the golden diff. The only rows that may change are the device
 you added to the fleet in step 4. A row moving for any other device
 is the new directory capturing that hardware, an equal-priority tie,
 or a telemetry path taken from another profile: narrow the selector
-or move the priority until the diff is only your rows. Then
-`herder config lint` with the same `--fleet` for the vendor rules,
-and commit the golden with the directory.
+or move the priority until the diff is only your rows. Then run what
+CI runs, which is validate, lint and resolve over one load, and
+commit the golden with the directory:
+
+```bash
+docker run --rm -v "$PWD:/bundle" "$IMAGE" \
+  herder config check /bundle --fleet /bundle/.herder/fleet.yaml \
+  --golden /bundle/.herder/resolution.golden.yaml
+```
 
 Commit, push, let the config source sync. The binding says which
 profile won and why, and it is the first thing to check after the
@@ -311,6 +351,7 @@ Then each feature, against the device, not against the files:
 | WiFi scan | `POST /api/v1/devices/<id>/actions/wifi_scan` is 202; `GET /api/v1/action-runs/<run_id>` walks to completed with a neighbour count |
 | Port forwards | `GET /api/v1/devices/<id>/modules/port-forwards` resolves every field; a `POST .../collections/port_forward` with `{"fields": {...}}` lands as a new instance in the parameters |
 | Remote access | `GET /api/v1/devices/<id>/modules/remote-access` resolves the fields the vendor table added |
+| Voice | on a unit with a line, `GET /api/v1/devices/<id>/modules/voice` resolves status, number and SIP account, and the page shows the Voice section |
 | Compliance | `GET /api/v1/devices/<id>/compliance` lists the findings for the reported firmware after the sweep |
 | Firmware | the checks in `firmware-readiness` |
 | Diagnostics | the action's run reaches completed with a result |

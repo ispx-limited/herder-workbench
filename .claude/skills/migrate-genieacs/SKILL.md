@@ -124,7 +124,12 @@ written for it:
 - **Freshness is per session, not per second.** A value the session's
   Inform carried, or an earlier fetch in this evaluation, answers from
   cache; anything else is a round trip. There is no equivalent of
-  `{value: Date.now() - 3600000}` meaning "at most an hour old".
+  `{value: Date.now() - 3600000}` meaning "at most an hour old". The
+  nearest is `{ maxAge: 0 }` on `get` or `set`, or
+  `provision.defaults({ setMaxAge: 0 })` for a whole script: read the
+  path live unless this session already carried it. Each such read can
+  cost a round trip on every session, so use it where the device's own
+  GUI can change the value behind Herder's back, not everywhere.
 - **Fetches in one pass batch into one round trip.** A fetch whose path
   depends on another fetch's answer costs a round trip per level.
 - **Herder diffs before it writes.** Desired state is compared with
@@ -168,14 +173,14 @@ So every converted script:
 | Preset `precondition` on any other parameter value | A guard in the script: `device.get`, then `provision.skip("why")` | Selectors see labels only. |
 | Preset `weight` | `spec.priority`, highest first | Each rule's outputs apply independently. Two presets that wrote the same parameter need one rule, not two priorities. |
 | Preset `channel` | Nothing | Every rule applies and fails independently; there is no channel to isolate. |
-| Preset `schedule` | No schedule field on a rule | A time window belongs to the operation: a firmware campaign, or a fleet job with a cron expression. Do not gate a script on the clock. |
+| Preset `schedule` | `window: "HH:MM-HH:MM"` and `timezone` on the rule | Outside the window the rule is skipped, not deferred, so the window has to be longer than the inform interval. A recurring operation across the fleet is a fleet job with a cron expression instead. Do not gate a script on the clock. |
 | `args` from `provisionArgs` | The rule's `config` block, read with `ctx.configGet(key, default)` | One script, many rules, different config per rule. |
 | A provision calling another | `provision.run("lib/helper.ts", ...args)`; the helper reads `provision.args` | Resolves beside the caller first. |
 | `declare("Tags.x", null, {value: true})` | `device.addTag("x")`; `false` is `removeTag`; a read is `hasTag` | Idempotent; `tag:x` then works in selectors. Groups: `addToGroup`, `inGroup`. |
 | `declare("Reboot", null, {value: ts})` | `device.reboot({ reason: "why" })` | Keyed on its cause: one cause is carried out once a day, however many passes and sessions run. Omitted, the cause is the rule name. |
 | `declare("FactoryReset", null, {value: ts})` | `device.factoryReset({ reason: "why" })` | Same bounding. Confirm with the operator before porting a reset at all. |
 | `Downloads.[FileType:1 Firmware Upgrade Image]` | `device.upgradeFirmware("<version>", { reason, delaySeconds })` | Names a catalog release, never a URL. `firmware-readiness` owns getting the image into the catalog. |
-| `Downloads.[FileType:3 Vendor Configuration File]` | Nothing in a script | Tell the operator; config-file pushes are not a provisioning action. |
+| `Downloads.[FileType:3 Vendor Configuration File]` | Nothing in a script | Survey for the parameters the file changes and set those. Where none exist, catalogue the file with `file_type: "3 Vendor Configuration File"` and push it with a `Download` task or a fleet job; a rule cannot push a file. |
 | `ext("file", "fn", args)` | An `ExternalService` document plus `provision.call("<name>", { path, query, body })` | Herder makes the request; the script never sees a credential. Cache is mandatory. |
 | `log(msg)` | `provision.log(msg)`, `provision.warn(msg)` | Capped per evaluation. |
 | `DeviceID.SerialNumber`, `.ProductClass`, `.OUI`, `.Manufacturer` | `device.serialNumber`, `device.model`, `device.oui`, `device.manufacturer` | Already in scope, no fetch. |
@@ -209,9 +214,10 @@ Put the inventory to them and ask what still needs to exist. Three
 things usually drop out:
 
 - **What the shipped seed rules already do.** `seed-first-contact`,
-  `seed-boot` and `seed-periodic` in herder-public-configs derive
-  connection request credentials from identity and spread the periodic
-  inform interval across the fleet. A GenieACS inform preset is
+  `seed-boot` and `seed-periodic` in herder-public-configs write the
+  connection request credential Herder holds for the device (issued
+  once and stored, or adopted from the ACS being replaced, step 6) and
+  spread the periodic inform interval across the fleet. A GenieACS inform preset is
   almost always replaced by them, not ported. Port it only when the
   operator has a reason the seed's pacing does not meet, and then as a
   `config` override on their own rule.
@@ -471,9 +477,8 @@ spec:
 ```
 
 Say to the operator that a rule is the wrong tool for a fleet-wide
-upgrade: a firmware campaign has a window, a cohort and a completion
-report, and the rule form is for the "this unit must never be below
-X" case. `firmwareVersion` with `In` fails closed while identity is
+upgrade: a staged rollout has stages, gates, a window and a report,
+and the rule form is for the "this unit must never be below X" case. `firmwareVersion` with `In` fails closed while identity is
 unresolved, so a unit that just bootstrapped may not match until its
 next boot; that is the correct behaviour for a service-interrupting
 step.
@@ -534,6 +539,34 @@ parameters in `GET /api/v1/devices/<id>/parameters?search=<path>`.
 Repeat the evaluation on a second session of the same device and
 confirm the plan is empty: that is the replay model working, and it is
 the check a GenieACS script never had.
+
+## 6. Cutover without losing the way back
+
+GenieACS can summon a device only while the device holds the
+connection request credential GenieACS wrote. If Herder writes its
+own, rolling a cohort back waits for each device's periodic inform.
+Herder adopts the existing credentials instead; the guide is
+https://docs.herder.ispx.co/guides/migrating-from-an-existing-acs/.
+
+1. `CREDENTIAL_ADOPTION_MIGRATION_MODE=true` on the deployment before
+   it syncs a bundle whose rules ask for credentials.
+2. Export, per device, the connection request username and password
+   GenieACS set, and the credential the CPE presents to GenieACS. A
+   CPE answers a read of its password with an empty string, so the
+   values come from what set them: the provision or extension that
+   derived them, rerun per device from step 1's identity reads, or
+   the GenieACS `auth` extension for the CPE side.
+3. Import with `POST /api/v1/adopted-credentials`, at most 500 per
+   call, and read every `rejected` row.
+4. Point the cohort at Herder (`ManagementServer.URL`, from GenieACS).
+5. Check one device per wave with
+   `GET /api/v1/devices/<id>/credentials`: `origin: adopted` is a
+   device GenieACS can still summon. Devices tagged `adoption:awaiting`
+   informed before their import; import theirs.
+
+Disable a GenieACS preset for a cohort only after the Herder rule that
+replaces it has been proven on that cohort. Two ACSs converging one
+parameter to different values is a write loop.
 
 Report to the operator: what was ported, with the evaluation per rule;
 what was replaced by the seed rules; what was dropped and why; and any
