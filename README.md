@@ -48,6 +48,7 @@ yourself.
 | `.claude/skills/parity-gate/` | Running the gate and working each finding to a wired path or a waiver with evidence |
 | `.claude/skills/surface-audit/` | Every section of the device page checked across several units |
 | `.claude/skills/deployment-audit/` | A running deployment checked across its whole fleet: config sources, the desk's actions, reachability, firmware and advisories |
+| `.claude/skills/migrate-acs/` | Moving a fleet off any other ACS: what it runs and when, what to port, replace or drop, and a cutover that can be rolled back |
 | `.claude/skills/migrate-genieacs/` | Porting GenieACS provisions, presets and virtual parameters to Herder rules, scripts and mappings |
 | `.claude/agents/datamodel-surveyor.md` | A background agent that runs the survey while the session writes |
 
