@@ -82,6 +82,13 @@ calling it done, is a different job: every model at once, plus the
 config sources, the desk's actions, reachability, firmware and
 advisories (skill: `deployment-audit`).
 
+Moving a fleet off another ACS is onboarding plus a migration: the
+models are onboarded as above, the old ACS's configuration is
+inventoried and converted (skills: `migrate-acs`, and
+`migrate-genieacs` for GenieACS), and the fleet moves in cohorts with
+the old ACS's credentials adopted, so every cohort can be rolled back
+(https://docs.herder.ispx.co/guides/migrating-from-an-existing-acs/).
+
 ## Rules
 
 - Never invent parameter paths. Every `devicePath` you write must come
@@ -115,6 +122,10 @@ advisories (skill: `deployment-audit`).
 - One leaf per request when the answer matters. A CPE that rejects one
   name rejects the request, so a refused batch says nothing about the
   leaves in it.
+- When migrating, nothing on the old ACS is described as running on
+  bootstrap, on inform or on demand until the binding that runs it has
+  been read. A task's own defaults say how it would run if scheduled,
+  not that anything schedules it.
 - Admission is the operator's security decision. Write an AuthPolicy
   only with the source networks, window, reset behaviour and credential
   names the operator gives you, never widen one to make a unit connect,
