@@ -129,6 +129,10 @@ the old ACS's credentials adopted, so every cohort can be rolled back
   mapping tables and declarative rules, and the result on the device is
   the same. A value worth changing is the operator's decision, made
   separately (skill: `migrate-acs`, section 4).
+- Two fleets on one Herder are never told apart by OUI: merged
+  networks share models and OUIs. Every rule names its fleet, by an
+  identity that differs or a metadata key written at import (skill:
+  `migrate-acs`, section 4).
 - When migrating, nothing on the old ACS is described as running on
   bootstrap, on inform or on demand until the binding that runs it has
   been read. A task's own defaults say how it would run if scheduled,

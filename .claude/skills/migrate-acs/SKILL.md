@@ -168,6 +168,35 @@ Split by model where the hardware differs: paths in mapping tables,
 values in per-model rules or `config`. Never split by firmware build
 when a selector term can say it, and never by copy.
 
+### When two fleets share one Herder
+
+A migration often lands a second network's fleet on a Herder that
+already runs one: two brands merged, a wholesale region absorbed. The
+two usually share models, and OUIs as well, because the same vendor
+shipped both. Then a rule written for one fleet on `oui`,
+`productClass` or `firmwareVersion` silently reaches the other.
+
+- **Never tell the fleets apart by OUI.** Check the overlap first: from
+  each fleet's device list, the OUI and product class pairs that
+  appear in both.
+- **Use the device's identity where it differs**: a product class
+  suffix or a firmware family that only one fleet has. Nothing has to
+  be written, and it holds for units Herder has never seen.
+- **Otherwise, a fact written once at import**: a metadata key (say
+  `network`) set from the old ACS's device list when the credentials
+  are imported, and selected as `meta:network`.
+- **Every rule names its fleet** once there are two, including the
+  rules that were there first. A rule that names only a model is a
+  rule for both fleets.
+- **Prove it in the config check.** Add rows for each fleet to
+  `.herder/fleet.yaml`, with the label that tells them apart
+  (`metadata:` or `tags:` on the row). The resolution golden then shows
+  any mapping profile, device page, telemetry profile, enrichment rule
+  or action that resolves on the wrong fleet's row. Provisioning rules
+  are not in that report: evaluate each rule against one device of
+  each fleet (`migrate-genieacs` section 5) and confirm `matches` is
+  false for the fleet it is not for.
+
 Prove the outcome before the cutover. For each model, take a unit the
 old ACS manages and evaluate the new rules against it at each trigger
 (`migrate-genieacs` section 5). Every write the old tasks made must
