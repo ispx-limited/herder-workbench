@@ -63,13 +63,13 @@ Run `surface-audit` for every model from step 1, at least three units
 each where the fleet has them. Across a whole fleet it pays to collect,
 per unit, only:
 
-- `ui-profile` → `profile_name` and the section keys
-- `mapping-binding` → the bound profile
-- `canonical-coverage` → per feature, counts by status
-- `parameters/rejected` → the paths, with instance numbers folded to `{i}`
+- `ui-profile`: `profile_name` and the section keys
+- `mapping-binding`: the bound profile
+- `canonical-coverage`: per feature, counts by status
+- `parameters/rejected`: the paths, with instance numbers folded to `{i}`
 - counts from `topology`, `labeled-telemetry?metric=wifi.client.rssi`,
   `compliance`, `faults`, `events`
-- `parameters?limit=5000` → the count and the first three path segments
+- `parameters?limit=5000`: the count and the first three path segments
 
 Two patterns only show across a fleet:
 
