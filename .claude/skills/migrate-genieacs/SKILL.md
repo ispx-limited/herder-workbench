@@ -208,6 +208,16 @@ row per virtual parameter (what it reads, whether it is writable, what
 writes it) and one per extension function (what it fetches, from
 where, with what credential).
 
+### Same outcome, simpler shape
+
+A GenieACS estate carries the same accidental complexity as any other:
+one provision per model with data-model branches inside, tags set only
+so a later preset can match them, refresh declarations, copies per
+cohort. Port the outcome, not the mechanism, with the patterns in
+`migrate-acs` section 4. The line is the same: what reaches the device
+and what is collected from it do not change; how devices are chosen
+does.
+
 ### Scope with the operator
 
 Put the inventory to them and ask what still needs to exist. Three
@@ -223,8 +233,9 @@ things usually drop out:
   `config` override on their own rule.
 - **Refresh-only provisions.** A provision whose only job was
   `declare("Device.", {path: now, value: now})` to keep the data model
-  warm is telemetry in Herder, not provisioning. Point the operator at
-  TelemetryProfiles.
+  warm is telemetry in Herder, not provisioning. What it kept fresh
+  must still be collected: confirm those paths are in the model's
+  TelemetryProfiles, and add them where they are not.
 - **Anything that carried a secret in its source.** A passphrase or
   API key in a provision literal becomes a credential in the store or
   an ExternalService lookup. It never lands in the fork.

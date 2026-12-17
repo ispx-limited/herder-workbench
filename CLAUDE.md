@@ -122,6 +122,13 @@ the old ACS's credentials adopted, so every cohort can be rolled back
 - One leaf per request when the answer matters. A CPE that rejects one
   name rejects the request, so a refused batch says nothing about the
   leaves in it.
+- A migration changes how devices are chosen, never what reaches them
+  or what is collected from them. The old ACS's mechanism (a group per
+  firmware build, properties stamped for later tasks, copies per model
+  or cohort, state kept across sessions) becomes selectors, metadata,
+  mapping tables and declarative rules, and the result on the device is
+  the same. A value worth changing is the operator's decision, made
+  separately (skill: `migrate-acs`, section 4).
 - When migrating, nothing on the old ACS is described as running on
   bootstrap, on inform or on demand until the binding that runs it has
   been read. A task's own defaults say how it would run if scheduled,
