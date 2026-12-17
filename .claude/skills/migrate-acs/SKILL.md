@@ -24,7 +24,7 @@ model in the fleet onboarded (`onboard-vendor`). A converted rule that
 writes a canonical the device's profile does not bind fails as
 `canonical_unmapped`, so onboarding comes first.
 
-Plan the cutover (section 5) before converting anything. A cohort
+Plan the cutover (section 6) before converting anything. A cohort
 pointed at Herder before its credentials were imported cannot be
 rolled back by connection request.
 
@@ -62,7 +62,7 @@ give access:
 5. **Files**: firmware images and configuration files, with the device
    types each is assigned to.
 6. **Credentials**: per device, the connection request credential and
-   the credential the CPE presents to the ACS (section 5).
+   the credential the CPE presents to the ACS (section 6).
 
 Never paste an export into the fork, a PR or a report. Task bodies
 carry passwords as literals. Count them, name the tasks that hold
@@ -131,24 +131,101 @@ different. Scripts cannot write metadata.
   the moment of the write, or write them once through a module field
   marked `secret`.
 
-## 4. Scope with the operator, then convert
+## 4. Same outcome, simpler shape
+
+Most of what makes an old ACS's configuration hard to read is the old
+ACS, not the fleet: a group per firmware build so a task can target
+it, a property stamped so a later task can test it, a state machine
+across sessions because the ACS cannot read back a write, the same
+body copied for every model and every staging group. Port the
+outcome, not the mechanism.
+
+The line is exact. **What reaches the device does not change, and
+what is collected from it does not change.** The same parameters, with
+the same values, on the same devices, and the same readings available
+afterwards. What changes is how the devices are chosen (selectors,
+label matchers, one rule where there were copies) and the plumbing the
+old ACS needed to get there. A value or a path that should change is a
+decision for the operator, recorded as theirs and made after the
+migration, not inside it.
+
+Patterns, each preserving the outcome:
+
+| The old ACS did | Herder does |
+|-----------------|-------------|
+| One group per firmware build, each with its own upgrade task to the same release | One firmware pin per model: a rule calling `device.upgradeFirmware("<release>")`, selected on `productClass`, with any build that must not move listed in a `firmwareVersion` `NotIn` term; or a staged rollout |
+| A group per package or tier whose only task stamps a property | The OSS writes the package to metadata once; rules select on `meta:<key>` directly |
+| A base task per model, re-run on bootstrap, that sets fixed values | A rule with `desired.parameters` and no script. Herder diffs, so running it on a device already right sends nothing |
+| The same task copied onto every model's group | One rule whose selector lists the models (`productClass` `In [...]`) |
+| One task with `if model == ...` branches over different raw paths | A canonical name bound to each model's path by that model's mapping table, and one rule that writes the canonical. Separate rules per model only where the values differ, not where the paths do |
+| A staging copy of each task on a staging group | The same rule, with the staging cohort chosen by a tag. Only a value that genuinely differs gets its own rule |
+| A sequence across sessions kept in properties (write, end the session, check next time, write again) | `device.set` with `{ maxAge: 0 }` for a value the device drifts from, or `device.reapply` for a value the firmware honours only on change, each keyed on its cause |
+| A task that reads a value and stores it as a property (an address, uptime, line state) | No task. Confirm Herder collects the same value for that model (`GET /api/v1/devices/<id>/parameters?search=<path>` after a session, or the model's TelemetryProfiles), and add it to a TelemetryProfile where it does not. The reading must still be there |
+| A reboot decided from properties stored by last night's run | A rule on `periodic` with a `window`, reading the values live and calling `device.reboot({ reason })` |
+| A data model refresh scheduled per model | Discovery and the model's TelemetryProfiles, with the same paths covered |
+
+Split by model where the hardware differs: paths in mapping tables,
+values in per-model rules or `config`. Never split by firmware build
+when a selector term can say it, and never by copy.
+
+### When two fleets share one Herder
+
+A migration often lands a second network's fleet on a Herder that
+already runs one: two brands merged, a wholesale region absorbed. The
+two usually share models, and OUIs as well, because the same vendor
+shipped both. Then a rule written for one fleet on `oui`,
+`productClass` or `firmwareVersion` silently reaches the other.
+
+- **Never tell the fleets apart by OUI.** Check the overlap first: from
+  each fleet's device list, the OUI and product class pairs that
+  appear in both.
+- **Use the device's identity where it differs**: a product class
+  suffix or a firmware family that only one fleet has. Nothing has to
+  be written, and it holds for units Herder has never seen.
+- **Otherwise, a fact written once at import**: a metadata key (say
+  `network`) set from the old ACS's device list when the credentials
+  are imported, and selected as `meta:network`.
+- **Every rule names its fleet** once there are two, including the
+  rules that were there first. A rule that names only a model is a
+  rule for both fleets.
+- **Prove it in the config check.** Add rows for each fleet to
+  `.herder/fleet.yaml`, with the label that tells them apart
+  (`metadata:` or `tags:` on the row). The resolution golden then shows
+  any mapping profile, device page, telemetry profile, enrichment rule
+  or action that resolves on the wrong fleet's row. Provisioning rules
+  are not in that report: evaluate each rule against one device of
+  each fleet (`migrate-genieacs` section 5) and confirm `matches` is
+  false for the fleet it is not for.
+
+Prove the outcome before the cutover. For each model, take a unit the
+old ACS manages and evaluate the new rules against it at each trigger
+(`migrate-genieacs` section 5). Every write the old tasks made must
+appear in the plan, or already be in place on the device, with the
+same value. Every reading the old tasks stored must be readable in
+Herder. A difference is a mistake in the port or a decision for the
+operator, and it goes in the report either way.
+
+## 5. Scope with the operator, then convert
 
 Put the inventory to the operator with a recommendation per row. What
 usually drops out: unbound product examples; what Herder already does
-(the seed rules' connection request credentials and inform pacing,
+with the same result (the seed rules' connection request credentials,
 discovery, the device page's refresh controls, the network map, the
-bundled diagnostics, address lookup); refresh-only and "store a fact"
-tasks; all but the live version of each job; tests and old migration
-steps.
+bundled diagnostics, address lookup); tasks that were only plumbing
+for section 4's patterns; all but the live version of each job; tests
+and old migration steps. "Already does" means the same value on the
+device: a fixed periodic inform interval that the seed would spread
+differently is kept, as `migrate-genieacs`'s inform example shows,
+unless the operator decides otherwise.
 
 Settings that weaken a device (management SSH open, connection
 requests accepted from anywhere, a service enabled "for now") are
 ported only when the operator says so in this migration. Years of
 running on the old ACS do not make them a decision.
 
-Convert what was chosen, in dependency order: mappings, then
-`ExternalService` documents, then rules and scripts, then
-ActionProfiles. Validate and evaluate every buffer at every trigger
+Convert what was chosen, in section 4's shapes and in dependency
+order: mappings, then `ExternalService` documents, then rules and
+scripts, then ActionProfiles. Validate and evaluate every buffer at every trigger
 its rule lists (`migrate-genieacs` section 5), and prove each rule on
 one device after the sync. Three shapes recur:
 
@@ -163,7 +240,7 @@ one device after the sync. Three shapes recur:
 - **A desk procedure**: an ActionProfile with typed inputs and a
   `types` entry for every raw path that is not text.
 
-## 5. Cut over in cohorts
+## 6. Cut over in cohorts
 
 Herder adopts the credentials the old ACS issued instead of writing
 its own, so both can reach a device during the move. The guide is
@@ -207,11 +284,12 @@ defaults, so read the group tasks before saying what runs. Templates
 that take task inputs are started by someone, the desk or another
 system, and the caller is the thing to find.
 
-## 6. Report
+## 7. Report
 
 To the operator: the inventory with each row's outcome; what runs on
 bootstrap, on inform and on demand, each with its binding or marked as
-a default still to confirm; what was ported, with the evaluation per
-rule; what Herder already does; what was dropped and why; credentials
-found in task bodies, to rotate; and any `devicePath` you were not
-certain of.
+a default still to confirm; how many old tasks became how many rules,
+per model; what was ported, with the evaluation per rule and the
+outcome check from section 4; what Herder already does; what was
+dropped and why; credentials found in task bodies, to rotate; and
+any `devicePath` you were not certain of.
