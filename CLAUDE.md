@@ -88,6 +88,7 @@ inventoried and converted (skills: `migrate-acs`, and
 `migrate-genieacs` for GenieACS), and the fleet moves in cohorts with
 the old ACS's credentials adopted, so every cohort can be rolled back
 (https://docs.herder.ispx.co/guides/migrating-from-an-existing-acs/).
+The move starts with one unit per model that can be recovered by hand.
 
 ## Rules
 
@@ -126,6 +127,12 @@ the old ACS's credentials adopted, so every cohort can be rolled back
   bootstrap, on inform or on demand until the binding that runs it has
   been read. A task's own defaults say how it would run if scheduled,
   not that anything schedules it.
+- Never point a unit at Herder that nobody can get back. A CPE whose
+  session to the new URL fails is out of reach of both ACSs, so the
+  first unit of every model is within reach or can be factory reset
+  without an ACS, and has completed a session against the certificate
+  the fleet will be shown. Move one unit, verify it, soak it, then
+  widen (skill: `migrate-acs`, the cutover section).
 - Admission is the operator's security decision. Write an AuthPolicy
   only with the source networks, window, reset behaviour and credential
   names the operator gives you, never widen one to make a unit connect,
