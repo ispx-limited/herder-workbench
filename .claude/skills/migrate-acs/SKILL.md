@@ -253,6 +253,7 @@ keep the answers, because they are also the way back:
 | Firmware version | First-contact behaviour and XMPP handling differ by build |
 | `ManagementServer.URL`, and whether DHCP supplies it | See below |
 | `ManagementServer.PeriodicInformInterval` | The value to restore |
+| `ManagementServer.ConnectionRequestURL` | The address family and port a wake has to reach |
 | Every instance of `XMPP.Connection.{i}`: `Enable`, `Status`, `Username`, `Domain` | Which instance the old ACS uses, and whether a spare exists |
 | `ManagementServer.ConnReqXMPPConnection`, `ConnReqJabberID`, `ConnReqAllowedJabberIDs` | Which instance is in use, and whether it is connected |
 | `ManagementServer.STUNEnable`, `UDPConnectionRequestAddress`, `NATDetected` | Whether the old ACS wakes the unit over STUN |
@@ -274,6 +275,61 @@ Record the way back per unit before it moves: the previous URL, the
 inform interval, the XMPP and STUN settings above, and a confirmation
 from the operator that the old ACS can push its XMPP account again on
 demand. The account's password cannot be read back from the CPE.
+
+### The URL the unit is given, and who it lets back in
+
+Decide with the operator how the move is driven, because the two ways
+fail differently:
+
+- **A new URL written from the old ACS.** Each unit moves when it is
+  told to, which is what makes a pilot possible. Write a name, not an
+  address: the certificate is issued to a name, and a name lets the
+  ACS move again without touching the fleet. The unit then has to
+  resolve it, with the resolvers its management interface uses, which
+  on a separate management VLAN are not the subscriber's. Resolve the
+  name from that network before the move. An address literal avoids
+  the lookup and fails certificate validation unless the certificate
+  carries the address.
+- **The old name repointed in DNS.** No URL is written, so nothing can
+  be piloted unit by unit: every CPE that resolves the name moves as
+  its cached answer expires, and the way back is the record. The URL
+  did not change, so no CPE sends `0 BOOTSTRAP`, and Herder's
+  certificate has to cover the old name. Find out on a unit within
+  reach when its firmware resolves the name again, since a CPE that
+  resolves only at boot moves only at boot.
+
+Then the address family. A name with both an A and an AAAA record
+lets the firmware choose, and a CPE with only an IPv6 management
+address has one choice. For each pilot unit, know which family it
+will use in each direction:
+
+- **Towards Herder.** The source address Herder sees is IPv4 or IPv6
+  accordingly, and an admission on trust needs that family in its
+  `sourceRanges`. Herder's CWMP, XMPP and STUN listeners have to
+  answer on it.
+- **Back to the unit.** `ConnectionRequestURL` carries one address.
+  Herder has to route to it in that family, and the access network's
+  filters have to pass it.
+
+Last, what the CPE itself lets in. Firmware commonly accepts a
+connection request only from certain sources: the address its ACS URL
+resolves to, a list the old ACS wrote, or a list built into the
+image. The address Herder's requests leave from is not always the one
+its URL resolves to.
+
+- Survey the model for the filter (`survey-datamodel`): a remote
+  management or access control object, often under a vendor tree.
+  Where it is writable, the old ACS adds Herder's address before the
+  move, or a Herder rule writes it on the first session.
+- A filter built into the firmware is in no data model and no ACS can
+  change it. It shows only as a wake that fails from Herder to a unit
+  the old ACS wakes at the same address. Prove an HTTP connection
+  request from Herder on one unit of each model on a public address
+  before relying on it.
+- Where a built-in filter refuses Herder, that model is woken over a
+  transport the device opens itself, XMPP or STUN, or it waits for a
+  firmware build. Say which to the operator; it is not something a
+  rule can fix.
 
 ### Two gates, checked separately
 
