@@ -568,6 +568,13 @@ Disable a GenieACS preset for a cohort only after the Herder rule that
 replaces it has been proven on that cohort. Two ACSs converging one
 parameter to different values is a write loop.
 
+Credentials are one part of a cutover. The rest is the same whatever
+the old ACS is, and it is in `migrate-acs` under "Cut over in
+cohorts": a first unit per model that can be recovered by hand, the
+certificate, the pilot and its survey, the network and admission
+gates, the rules that reach newcomers, the inform interval, the wake
+transports, and the checks after each move. Follow it before step 4.
+
 Report to the operator: what was ported, with the evaluation per rule;
 what was replaced by the seed rules; what was dropped and why; and any
 `devicePath` you were not certain of.
