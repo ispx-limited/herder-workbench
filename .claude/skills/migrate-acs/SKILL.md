@@ -415,6 +415,24 @@ the old ACS set where the operator knows it, or `admitOnAnyInform` for
 the length of the rollout, removed afterwards. Both are the operator's
 decision.
 
+Other firmware does the opposite and restarts its TR-069 client when
+the URL is written. The session with the old ACS ends there, and the
+unit arrives at Herder with `0 BOOTSTRAP`, sometimes with `1 BOOT` as
+well. Plan for it on the old ACS's side:
+
+- The URL is the last write of its session. Anything queued behind it
+  (the marker for a factory reset, a second parameter) is lost with
+  the session, so write those first and the URL alone, last.
+- The old ACS may record the URL write as failed or unanswered. The
+  evidence that it took is the unit's arrival on Herder, not the old
+  ACS's task status, so do not let the old ACS retry it.
+- On Herder the unit runs every `first_contact` rule, and `boot` rules
+  where the event is sent, which is what the rule listing above was
+  for.
+
+Note which each pilot model does. It decides the admission the model
+needs and what the old ACS's task has to look like.
+
 ### Rules that reach the newcomers
 
 A rule with a wide selector applies to a migrated unit on its first
