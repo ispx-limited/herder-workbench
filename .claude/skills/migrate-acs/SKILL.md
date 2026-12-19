@@ -427,8 +427,7 @@ well. Plan for it on the old ACS's side:
   evidence that it took is the unit's arrival on Herder, not the old
   ACS's task status, so do not let the old ACS retry it.
 - On Herder the unit runs every `first_contact` rule, and `boot` rules
-  where the event is sent, which is what the rule listing above was
-  for.
+  where the event is sent, so list them first (next subsection).
 
 Note which each pilot model does. It decides the admission the model
 needs and what the old ACS's task has to look like.
