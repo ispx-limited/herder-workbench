@@ -575,6 +575,20 @@ certificate, the pilot and its survey, the network and admission
 gates, the rules that reach newcomers, the inform interval, the wake
 transports, and the checks after each move. Follow it before step 4.
 
+GenieACS can hold the marker that sends a factory-reset unit on to
+Herder (`migrate-acs`, "A factory reset sends the unit back"). Tag
+each device as it is moved, through the NBI:
+
+```bash
+curl -s -X POST "$G/devices/<device_id>/tags/moved"
+```
+
+Then one preset on `0 BOOTSTRAP` whose precondition is that tag and
+whose only configuration writes `ManagementServer.URL` to Herder's,
+and the same tag excluded in the precondition of every other preset,
+so a moved unit is sent on and not provisioned first. The device id
+contains characters that need URL-encoding.
+
 Report to the operator: what was ported, with the evaluation per rule;
 what was replaced by the seed rules; what was dropped and why; and any
 `devicePath` you were not certain of.

@@ -331,6 +331,62 @@ its URL resolves to.
   firmware build. Say which to the operator; it is not something a
   rule can fix.
 
+### A factory reset sends the unit back
+
+A factory reset puts the ACS URL back to what the firmware or DHCP
+gives it. Until Herder answers at that URL, a moved unit that is reset
+lands on the old ACS, which runs its bootstrap bindings on it as if it
+had never left. Subscribers and support desks reset routers every day,
+so over a migration of weeks this is routine, not an edge case. Read
+the factory default URL per model first (reset the unit within reach
+and read it), then settle two things with the operator.
+
+**During the migration, the old ACS sends moved units on.** On
+bootstrap it has to know the unit has moved, write Herder's URL, and
+do nothing else to it. What it knows that from is the choice:
+
+| The old ACS learns it from | Use when | Costs |
+|----------------------------|----------|-------|
+| A marker it keeps itself: a tag, a property or a group, set by the same task that wrote the new URL | The old ACS drives the move, and its device record survives a reset | Nothing outside the old ACS. It knows only the units it moved itself |
+| A lookup in the system of record (the CRM or inventory that holds the subscriber's router) | The move is decided outside the old ACS, units are swapped or replaced during the migration, or the old ACS cannot hold a marker | A new dependency on an ACS in its last weeks. The lookup has to answer for a unit it does not know, and fail towards doing nothing |
+
+Prefer the marker where the old ACS permits it. Either way:
+
+- The redirect runs before, and instead of, the old bootstrap
+  provisioning. A unit that is provisioned by the old ACS and then
+  sent to Herder has been written by both.
+- A unit the old ACS has never seen (a new install, a replacement) has
+  no marker. Decide where new units go for the length of the
+  migration, and tag the ones that start on Herder `adoption:exempt`.
+- A reset unit has forgotten the credentials it held. It comes back to
+  Herder presenting what it shipped with, and is refused as
+  `enrolled_bootstrap` unless the admission that selects it sets
+  `readmitOnReset`. That is the operator's decision.
+- Prove the whole loop on the unit within reach: move it, reset it,
+  and watch it arrive at the old ACS, be sent on, and be admitted and
+  provisioned by Herder again.
+
+**At the end, Herder answers at the default URL.** Then a reset unit
+reaches Herder directly and the redirect is retired. Which takeover is
+possible depends on what the default URL is:
+
+- **A name**: repoint the record at Herder. Herder's certificate has
+  to cover that name, and its edge has to answer on the port and path
+  the default URL carries. A reset CPE has to be able to resolve the
+  name with whatever resolvers it has straight after a reset. One that
+  cannot resolve it never reaches any ACS, and nothing on either ACS
+  will show why. Check it on the reset unit.
+- **An address literal**: DNS cannot help. Herder has to answer at
+  that address, by routing it (the same host route advertised from
+  Herder's site) or by a translation in front of it. The certificate
+  then has to carry whatever the old one did for that address.
+
+Either takeover moves every unit still on the old ACS at once, so it
+is the last step of the migration, not a shortcut through it: every
+remaining unit's credentials are imported, its model is onboarded, and
+its admission does not depend on `0 BOOTSTRAP`, because the URL the
+unit holds did not change.
+
 ### Two gates, checked separately
 
 A unit reaches Herder only through both, and passing one says nothing
